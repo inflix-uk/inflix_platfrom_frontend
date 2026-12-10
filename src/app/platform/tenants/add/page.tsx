@@ -15,7 +15,9 @@ function isValidSubdomain(s: string): boolean {
 function slugify(s: string): string {
   return s.toLowerCase().replace(/\b(ltd|limited|llc|inc|plc)\b\.?/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "");
 }
-const PREVIEW_DOMAIN = process.env.NEXT_PUBLIC_TENANT_PREVIEW_DOMAIN || "inflix.uk";
+// Shop domain. Read from NEXT_PUBLIC_TENANT_DOMAIN (same name as the POS app). The old
+// NEXT_PUBLIC_TENANT_PREVIEW_DOMAIN is ignored on purpose: deployments copied "inflixpos.co.uk" into it.
+const PREVIEW_DOMAIN = (process.env.NEXT_PUBLIC_TENANT_DOMAIN || "inflix.uk").trim().toLowerCase();
 
 type PriceMeta = { monthly?: number; yearly?: number; currency?: string };
 function priceMeta(p?: PlanCatalogItem): PriceMeta | null {
@@ -253,13 +255,15 @@ export default function AddTenantPage() {
           <div>
             <label className={label}>Shop address (subdomain) <span className="text-red-500">*</span></label>
             <div className={`flex rounded-lg border bg-gray-50 focus-within:ring-2 focus-within:ring-orange-500 ${subdomainError ? "border-red-400" : subdomainAvailable === true ? "border-green-500" : "border-gray-300"}`}>
-              <span className="pl-3 flex items-center text-sm text-gray-400 select-none">https://</span>
+              <span className="pl-3 shrink-0 flex items-center text-sm text-gray-400 select-none">https://</span>
               <input value={tenantSubdomain} onChange={(e) => { setSubdomainTouched(true); setTenantSubdomain(e.target.value.replace(/\s/g, "").toLowerCase()); }}
                 className="flex-1 min-w-0 !border-0 !shadow-none !bg-transparent px-1 py-1.5 text-sm font-mono focus:ring-0" placeholder="acme" />
-              <span className="pr-2 flex items-center text-sm text-gray-500 font-mono select-none">.{PREVIEW_DOMAIN}</span>
-              <span className="w-12 flex items-center justify-center border-l border-gray-200 text-xs">
-                {subdomainNormalized && isValidSubdomain(subdomainNormalized) && (checkingSubdomain ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : subdomainAvailable === true ? <Check className="h-4 w-4 text-green-600" /> : subdomainAvailable === false ? <span className="text-red-600 font-medium">Taken</span> : null)}
-              </span>
+              <span className="pr-3 shrink-0 flex items-center text-sm text-gray-500 font-mono select-none">.{PREVIEW_DOMAIN}</span>
+              {subdomainNormalized && isValidSubdomain(subdomainNormalized) && (
+                <span className="w-12 shrink-0 flex items-center justify-center border-l border-gray-200 text-xs">
+                  {checkingSubdomain ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : subdomainAvailable === true ? <Check className="h-4 w-4 text-green-600" /> : subdomainAvailable === false ? <span className="text-red-600 font-medium">Taken</span> : null}
+                </span>
+              )}
             </div>
             {subdomainError ? (
               <p className="mt-1 text-xs text-red-600">{subdomainError}</p>
@@ -269,7 +273,7 @@ export default function AddTenantPage() {
                 <span><Database className="h-3 w-3 inline mr-0.5 -mt-0.5" /><span className="font-mono text-gray-700">{dbNamePreview}</span></span>
               </p>
             ) : (
-              <p className="mt-1 text-xs text-gray-400">Filled in from the business name. Edit it if you want a different address.</p>
+              <p className="mt-1 text-xs text-gray-400 truncate">Filled in from the business name. You can edit it.</p>
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
