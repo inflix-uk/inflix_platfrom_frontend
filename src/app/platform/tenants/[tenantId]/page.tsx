@@ -15,6 +15,7 @@ import {
   type PlanCatalogItem,
 } from "../../service/platformApi";
 import { formatDateTimeLondon } from "@/lib/dateUtils";
+import { PasswordField, LoginDetails, isStrongPassword } from "@/components/PasswordField";
 
 export default function TenantDetailPage() {
   const params = useParams();
@@ -38,6 +39,7 @@ export default function TenantDetailPage() {
   const [userMenuOpenId, setUserMenuOpenId] = useState<string | null>(null);
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<TenantUser | null>(null);
+  const [resettingUser, setResettingUser] = useState<TenantUser | null>(null);
   const [deleteUserConfirm, setDeleteUserConfirm] = useState<TenantUser | null>(null);
   const [deleteTenantConfirm, setDeleteTenantConfirm] = useState(false);
   const [openingTenant, setOpeningTenant] = useState(false);
@@ -306,7 +308,7 @@ export default function TenantDetailPage() {
                       <DropdownMenu open={userMenuOpenId === u._id} onClose={() => setUserMenuOpenId(null)} triggerRef={rowMenuTriggerRef} align="right" className="w-48">
                         {tenant?.tenantUrl && <button type="button" onClick={async () => { setUserMenuOpenId(null); if (!tenant?.tenantUrl || !u.email) return; setOpeningTenant(true); try { const { token } = await platformApi.createTenantLoginToken(tenantId, u.email); const base = tenant.tenantUrl.replace(/\/$/, ""); window.open(`${base}/auth/platform-callback?token=${encodeURIComponent(token)}`, "_blank", "noopener,noreferrer"); setToast({ message: "Opening as " + u.email }); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed", error: true }); } finally { setOpeningTenant(false); } }} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"><ExternalLink className="h-3.5 w-3.5" /> Open as this user</button>}
                         <button type="button" onClick={() => { setEditingUser(u); setUserMenuOpenId(null); }} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"><Pencil className="h-3.5 w-3.5" /> Edit</button>
-                        <button type="button" onClick={() => { setUserMenuOpenId(null); const pwd = window.prompt("New password (min 10 chars):"); if (pwd) platformApi.resetTenantUserPassword(tenantId, u._id, pwd).then(() => { setToast({ message: "Password reset" }); loadUsers(); }).catch((e) => setToast({ message: e instanceof Error ? e.message : "Failed", error: true })); }} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"><Key className="h-3.5 w-3.5" /> Reset password</button>
+                        <button type="button" onClick={() => { setUserMenuOpenId(null); setResettingUser(u); }} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"><Key className="h-3.5 w-3.5" /> Reset password</button>
                         <button type="button" onClick={() => { setDeleteUserConfirm(u); setUserMenuOpenId(null); }} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 text-red-600 flex items-center gap-2"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
                       </DropdownMenu>
                     </td>
@@ -335,6 +337,7 @@ export default function TenantDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"><div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6"><h2 className="text-lg font-semibold text-gray-800">Delete tenant</h2><p className="text-sm text-gray-600 mt-1">Remove <strong>{name || tenantId}</strong>? This cannot be undone.</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setDeleteTenantConfirm(false)} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 text-gray-800 font-medium">Cancel</button><button onClick={handleConfirmDeleteTenant} className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600">Delete</button></div></div></div>
       )}
       {createUserOpen && tenantId && <CreateTenantUserModal tenantId={tenantId} onClose={() => setCreateUserOpen(false)} onCreated={() => { loadUsers(); setCreateUserOpen(false); setToast({ message: "Admin account created" }); }} setToast={setToast} />}
+      {resettingUser && tenantId && <ResetPasswordModal tenantId={tenantId} user={resettingUser} tenantUrl={tenant?.tenantUrl} onClose={() => setResettingUser(null)} setToast={setToast} />}
       {editingUser && tenantId && <EditTenantUserModal tenantId={tenantId} user={editingUser} onClose={() => setEditingUser(null)} onSaved={() => { loadUsers(); setEditingUser(null); setToast({ message: "User updated" }); }} setToast={setToast} />}
       {deleteUserConfirm && tenantId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"><div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6"><h2 className="text-lg font-semibold text-gray-800">Delete user</h2><p className="text-sm text-gray-600 mt-1">Remove <strong>{deleteUserConfirm.email}</strong>?</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setDeleteUserConfirm(null)} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 text-gray-800 font-medium">Cancel</button><button onClick={handleConfirmDeleteUser} className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600">Delete</button></div></div></div>
@@ -345,17 +348,17 @@ export default function TenantDetailPage() {
 
 function CreateTenantUserModal({ tenantId, onClose, onCreated, setToast }: { tenantId: string; onClose: () => void; onCreated: () => void; setToast: (t: { message: string; error?: boolean } | null) => void }) {
   const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [assignAllRoles, setAssignAllRoles] = useState(true); const [saving, setSaving] = useState(false);
-  async function submit() { const trimmedEmail = email.trim().toLowerCase(); if (!trimmedEmail) { setToast({ message: "Email is required", error: true }); return; } if (password.length < 10) { setToast({ message: "Password must be at least 10 characters", error: true }); return; } setSaving(true); try { await platformApi.createTenantUser(tenantId, { name: name.trim() || trimmedEmail.split("@")[0], email: trimmedEmail, password, assignAllRoles, isActive: true }); onCreated(); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed", error: true }); } finally { setSaving(false); } }
+  async function submit() { const trimmedEmail = email.trim().toLowerCase(); if (!trimmedEmail) { setToast({ message: "Email is required", error: true }); return; } if (!isStrongPassword(password)) { setToast({ message: "Password needs 10+ characters with upper case, lower case and a number", error: true }); return; } setSaving(true); try { await platformApi.createTenantUser(tenantId, { name: name.trim() || trimmedEmail.split("@")[0], email: trimmedEmail, password, assignAllRoles, isActive: true }); onCreated(); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed", error: true }); } finally { setSaving(false); } }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"><div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
       <h2 className="text-lg font-semibold text-gray-900">Create admin account</h2><p className="text-sm text-gray-500 mt-1">Create a user for this tenant with all roles.</p>
       <div className="mt-4 space-y-4">
         <div><label className="block text-sm font-medium text-gray-700 mb-1">Name</label><input value={name} onChange={(e) => setName(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" placeholder="Admin" /></div>
         <div><label className="block text-sm font-medium text-gray-700 mb-1">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" placeholder="admin@tenant.com" /></div>
-        <div><label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-gray-400 font-normal">(min 10 chars)</span></label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" /></div>
+        <div><label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-gray-400 font-normal">(min 10 chars, upper, lower, number)</span></label><PasswordField value={password} onChange={setPassword} /></div>
         <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={assignAllRoles} onChange={(e) => setAssignAllRoles(e.target.checked)} className="rounded border-gray-300 text-orange-600 focus:ring-orange-500" /><span className="text-sm font-medium text-gray-700">Assign all roles (admin)</span></label>
       </div>
-      <div className="mt-6 flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium">Cancel</button><button onClick={submit} disabled={saving || !email.trim() || password.length < 10} className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50">{saving ? "Creating..." : "Create"}</button></div>
+      <div className="mt-6 flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium">Cancel</button><button onClick={submit} disabled={saving || !email.trim() || !isStrongPassword(password)} className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50">{saving ? "Creating..." : "Create"}</button></div>
     </div></div>
   );
 }
@@ -371,7 +374,7 @@ function EditTenantUserModal({ tenantId, user, onClose, onSaved, setToast }: { t
   useEffect(() => { if (roles.length > 0 && roleIds.length === roles.length) setAssignAllRoles(true); }, [roles.length, roleIds.length]);
   function toggleRole(id: string) { setRoleIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])); setAssignAllRoles(false); }
   function toggleAssignAllRoles() { if (assignAllRoles) { setRoleIds([]); setAssignAllRoles(false); } else { setRoleIds(roles.map((r) => r._id)); setAssignAllRoles(true); } }
-  async function submit() { const trimmedEmail = email.trim().toLowerCase(); if (!trimmedEmail) { setToast({ message: "Email is required", error: true }); return; } setSaving(true); try { const finalRoleIds = assignAllRoles ? roles.map((r) => r._id) : roleIds; await platformApi.updateTenantUser(tenantId, user._id, { name: name.trim(), email: trimmedEmail, isActive, roleIds: finalRoleIds }); if (newPassword.length >= 10) await platformApi.resetTenantUserPassword(tenantId, user._id, newPassword); onSaved(); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed", error: true }); } finally { setSaving(false); } }
+  async function submit() { const trimmedEmail = email.trim().toLowerCase(); if (!trimmedEmail) { setToast({ message: "Email is required", error: true }); return; } setSaving(true); try { const finalRoleIds = assignAllRoles ? roles.map((r) => r._id) : roleIds; await platformApi.updateTenantUser(tenantId, user._id, { name: name.trim(), email: trimmedEmail, isActive, roleIds: finalRoleIds }); if (newPassword && !isStrongPassword(newPassword)) { setToast({ message: "New password needs 10+ characters with upper case, lower case and a number", error: true }); setSaving(false); return; } if (newPassword) await platformApi.resetTenantUserPassword(tenantId, user._id, newPassword); onSaved(); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed", error: true }); } finally { setSaving(false); } }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"><div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
       <h2 className="text-lg font-semibold text-gray-800">Edit user</h2><p className="text-sm text-gray-500 mt-1">Update name, email, roles, status, or password.</p>
@@ -384,9 +387,49 @@ function EditTenantUserModal({ tenantId, user, onClose, onSaved, setToast }: { t
             <div className="grid grid-cols-2 gap-2">{roles.map((r) => <label key={r._id} className="flex items-center gap-2 p-2 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50"><input type="checkbox" checked={roleIds.includes(r._id)} onChange={() => toggleRole(r._id)} className="rounded border-gray-300 text-orange-600 focus:ring-orange-500" /><span className="text-sm">{r.name}</span></label>)}</div>
           </div>
         )}
-        <div><label className="block text-sm font-medium text-gray-700 mb-1">New password <span className="text-gray-400 font-normal">(leave blank to keep)</span></label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" placeholder="Min 10 characters" /></div>
+        <div><label className="block text-sm font-medium text-gray-700 mb-1">New password <span className="text-gray-400 font-normal">(leave blank to keep)</span></label><PasswordField value={newPassword} onChange={setNewPassword} placeholder="Min 10 characters" /></div>
       </div>
       <div className="mt-6 flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium">Cancel</button><button onClick={submit} disabled={saving || !email.trim()} className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50">{saving ? "Saving..." : "Save"}</button></div>
+    </div></div>
+  );
+}
+
+/** Reset a tenant user's password (typed or generated), then show the login details once to send to the customer. */
+function ResetPasswordModal({ tenantId, user, tenantUrl, onClose, setToast }: { tenantId: string; user: TenantUser; tenantUrl?: string; onClose: () => void; setToast: (t: { message: string; error?: boolean } | null) => void }) {
+  const [password, setPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(false);
+  async function submit() {
+    if (!isStrongPassword(password)) { setToast({ message: "Password needs 10+ characters with upper case, lower case and a number", error: true }); return; }
+    setSaving(true);
+    try {
+      await platformApi.resetTenantUserPassword(tenantId, user._id, password);
+      setDone(true);
+      setToast({ message: "Password reset" });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : "Failed", error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"><div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6">
+      <h2 className="text-lg font-semibold text-gray-900">Reset password</h2>
+      <p className="text-sm text-gray-500 mt-1">{user.email}</p>
+      <div className="mt-4 space-y-4">
+        {done ? (
+          <LoginDetails url={tenantUrl} email={user.email} password={password} />
+        ) : (
+          <div><label className="block text-sm font-medium text-gray-700 mb-1">New password <span className="text-gray-400 font-normal">(min 10 chars, upper, lower, number)</span></label><PasswordField value={password} onChange={setPassword} /></div>
+        )}
+      </div>
+      <div className="mt-6 flex justify-end gap-2">
+        {done ? (
+          <button onClick={onClose} className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600">Done</button>
+        ) : (
+          <><button onClick={onClose} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium">Cancel</button><button onClick={submit} disabled={saving || !isStrongPassword(password)} className="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50">{saving ? "Saving..." : "Reset password"}</button></>
+        )}
+      </div>
     </div></div>
   );
 }
