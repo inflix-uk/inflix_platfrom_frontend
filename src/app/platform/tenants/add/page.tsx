@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Save, UserPlus, Building2, DollarSign, ShieldCheck, Check, Globe, Database } from "lucide-react";
+import { ArrowLeft, Loader2, Save, UserPlus, Building2, CreditCard, ShieldCheck, Check, Database, Pencil } from "lucide-react";
 import { platformApi, type PlanCatalogItem, type CreateTenantResult } from "../../service/platformApi";
 
 import { PasswordField, LoginDetails, isStrongPassword as isValidFirstAdminPassword } from "@/components/PasswordField";
@@ -12,11 +11,45 @@ function isValidSubdomain(s: string): boolean {
   const t = s.trim().toLowerCase();
   return t.length >= 3 && t.length <= 30 && SUBDOMAIN_REGEX.test(t);
 }
+/** Suggest a subdomain from a business name: "Acme Phone Repairs Ltd" -> "acme-phone-repairs". */
+function slugify(s: string): string {
+  return s.toLowerCase().replace(/\b(ltd|limited|llc|inc|plc)\b\.?/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "");
+}
 const PREVIEW_DOMAIN = process.env.NEXT_PUBLIC_TENANT_PREVIEW_DOMAIN || "inflix.uk";
 
+type PriceMeta = { monthly?: number; yearly?: number; currency?: string };
+function priceMeta(p?: PlanCatalogItem): PriceMeta | null {
+  return p && p.priceMetadata && typeof p.priceMetadata === "object" ? (p.priceMetadata as PriceMeta) : null;
+}
+/** Catalog price for a cycle. Plans with only a monthly price bill yearly at 12 x monthly. */
+function catalogPrice(p: PlanCatalogItem | undefined, cycle: "monthly" | "yearly"): number | null {
+  const pm = priceMeta(p);
+  if (!pm) return null;
+  if (cycle === "monthly") return pm.monthly ?? (pm.yearly != null ? Math.round((pm.yearly / 12) * 100) / 100 : null);
+  return pm.yearly ?? (pm.monthly != null ? pm.monthly * 12 : null);
+}
+function symbolFor(c: string): string {
+  return c === "EUR" ? "\u20AC" : c === "USD" ? "$" : "\u00A3";
+}
+
+const input = "border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow disabled:bg-gray-100 disabled:text-gray-500";
+const label = "block text-xs font-medium text-gray-600 mb-1";
+
+function Section({ icon, title, right, children }: { icon: React.ReactNode; title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="bg-white rounded-xl border border-gray-200 shadow-sm">
+      <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-gray-100">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-600 flex items-center gap-1.5">{icon}{title}</h2>
+        {right}
+      </div>
+      <div className="p-4 space-y-3">{children}</div>
+    </section>
+  );
+}
+
 export default function AddTenantPage() {
-  const router = useRouter();
   const [tenantSubdomain, setTenantSubdomain] = useState("");
+  const [subdomainTouched, setSubdomainTouched] = useState(false);
   const [name, setName] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [email, setEmail] = useState("");
@@ -26,9 +59,8 @@ export default function AddTenantPage() {
   const [billingAmount, setBillingAmount] = useState("");
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [currency, setCurrency] = useState("GBP");
-  const [planKey, setPlanKey] = useState("starter");
-  const [pricingSource, setPricingSource] = useState<"catalog" | "custom">("catalog");
-  const [selectedCatalogPlanKey, setSelectedCatalogPlanKey] = useState("");
+  const [planKey, setPlanKey] = useState("");
+  const [customPricing, setCustomPricing] = useState(false);
   const [plans, setPlans] = useState<PlanCatalogItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,6 +70,7 @@ export default function AddTenantPage() {
   // On by default: the customer needs a login on day one.
   const [createFirstAdmin, setCreateFirstAdmin] = useState(true);
   const [firstAdminEmail, setFirstAdminEmail] = useState("");
+  const [adminEmailTouched, setAdminEmailTouched] = useState(false);
   const [firstAdminPassword, setFirstAdminPassword] = useState("");
   // Kept only in this page's memory so the handover can include it once; never stored.
   const [createdPassword, setCreatedPassword] = useState("");
@@ -65,55 +98,66 @@ export default function AddTenantPage() {
   }, []);
   useEffect(() => { loadPlans(); }, [loadPlans]);
 
+  // Pick the first plan once the catalog loads.
   useEffect(() => {
-    if (plans.length > 0 && pricingSource === "catalog" && !selectedCatalogPlanKey) setSelectedCatalogPlanKey(plans[0].planKey);
-  }, [plans, pricingSource, selectedCatalogPlanKey]);
+    if (plans.length > 0 && !plans.some((p) => p.planKey === planKey)) setPlanKey(plans[0].planKey);
+  }, [plans, planKey]);
 
+  const selectedPlan = plans.find((p) => p.planKey === planKey);
+
+  // Catalog pricing: amount and currency always follow the selected plan and cycle (locked).
   useEffect(() => {
-    if (pricingSource !== "catalog" || !selectedCatalogPlanKey) return;
-    const plan = plans.find((p) => p.planKey === selectedCatalogPlanKey);
-    if (!plan) return;
-    setPlanKey(plan.planKey);
-    const pm = plan.priceMetadata && typeof plan.priceMetadata === "object" ? (plan.priceMetadata as { monthly?: number; yearly?: number; currency?: string }) : null;
-    if (pm) {
-      setCurrency(pm.currency ?? "GBP");
-      if (pm.monthly != null) { setBillingCycle("monthly"); setBillingAmount(String(pm.monthly)); }
-      else if (pm.yearly != null) { setBillingCycle("yearly"); setBillingAmount(String(pm.yearly)); }
-    }
-  }, [pricingSource, selectedCatalogPlanKey, plans]);
+    if (customPricing || !selectedPlan) return;
+    const price = catalogPrice(selectedPlan, billingCycle);
+    setBillingAmount(price != null ? String(price) : "");
+    setCurrency(priceMeta(selectedPlan)?.currency ?? "GBP");
+  }, [customPricing, selectedPlan, billingCycle]);
 
-  const effectivePlanKey = pricingSource === "catalog" ? (selectedCatalogPlanKey || planKey) : planKey;
-  const subdomainPreview = subdomainNormalized ? `https://${subdomainNormalized}.${PREVIEW_DOMAIN}` : "";
+  function onNameChange(v: string) {
+    setName(v);
+    if (!subdomainTouched) setTenantSubdomain(slugify(v));
+  }
+  function onEmailChange(v: string) {
+    setEmail(v);
+    if (!adminEmailTouched) setFirstAdminEmail(v);
+  }
+
+  const subdomainPreview = subdomainNormalized ? `${subdomainNormalized}.${PREVIEW_DOMAIN}` : "";
   const dbNamePreview = subdomainNormalized ? `tenant_${subdomainNormalized}` : "";
   const subdomainError = tenantSubdomain.trim() !== "" && !isValidSubdomain(tenantSubdomain)
-    ? "3-30 chars, lowercase letters, numbers, hyphens (no leading/trailing hyphen)"
+    ? "3-30 characters: lowercase letters, numbers and hyphens, not starting or ending with a hyphen"
     : subdomainAvailable === false ? "This subdomain is already taken" : "";
+  const sym = symbolFor(currency);
+  const pm = priceMeta(selectedPlan);
+  const yearlyIsDerived = !customPricing && billingCycle === "yearly" && pm?.yearly == null && pm?.monthly != null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     const sub = tenantSubdomain.trim().toLowerCase();
+    if (!name.trim()) { setError("Business name is required."); return; }
     if (!sub) { setError("Subdomain is required."); return; }
     if (!isValidSubdomain(sub)) { setError("Invalid subdomain format."); return; }
     if (subdomainAvailable === false) { setError("Subdomain is already taken."); return; }
     if (createFirstAdmin) {
-      if (!firstAdminEmail.trim()) { setError("First admin email is required."); return; }
+      if (!firstAdminEmail.trim()) { setError("Admin login email is required."); return; }
       if (!isValidFirstAdminPassword(firstAdminPassword)) { setError("Password: min 10 chars, 1 upper, 1 lower, 1 number."); return; }
     }
     setSaving(true);
     try {
+      const contactEmail = email.trim();
       const body: Parameters<typeof platformApi.createTenant>[0] = {
         tenantSubdomain: sub,
-        name: (name || companyName || "").trim() || "New Tenant",
-        companyName: companyName.trim() || undefined,
-        contactEmail: email.trim() || undefined,
+        name: name.trim(),
+        companyName: companyName.trim() || name.trim(),
+        contactEmail: contactEmail || undefined,
         contactPhone: phone.trim() || undefined,
         billingAddress: billingAddress.trim() || undefined,
-        billingEmail: billingEmail.trim() || undefined,
+        billingEmail: billingEmail.trim() || contactEmail || undefined,
         billingAmount: billingAmount === "" ? undefined : Number(billingAmount),
         billingCycle,
         currency: currency.trim() || "GBP",
-        planKey: effectivePlanKey.trim() || "starter",
+        planKey: planKey.trim() || "starter",
       };
       if (createFirstAdmin) {
         body.createFirstAdmin = true;
@@ -128,8 +172,6 @@ export default function AddTenantPage() {
       setSaving(false);
     }
   }
-
-  const sym = currency === "EUR" ? "\u20AC" : currency === "USD" ? "$" : "\u00A3";
 
   if (createdResult) {
     // Nothing to configure: the shop is live at its subdomain as soon as it is created.
@@ -173,148 +215,161 @@ export default function AddTenantPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <div className="mb-5">
-        <Link href="/platform/tenants" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-orange-600 transition-colors">
-          <ArrowLeft className="h-4 w-4" /> Back to Tenants
-        </Link>
-      </div>
-      <div className="flex items-center gap-3 mb-6">
-        <span className="inline-flex w-10 h-10 items-center justify-center rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-sm">
-          <UserPlus className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Add Tenant</h1>
-          <p className="text-sm text-gray-500">Create a new tenant with subdomain, contact details, plan, and optional first admin.</p>
-        </div>
-      </div>
-
-      {error && <div className="mb-5 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">{error}</div>}
-
-      <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Subdomain & Identity */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="flex items-center gap-2 px-5 py-3 border-b border-gray-100 bg-gradient-to-r from-emerald-50/80 to-white">
-            <div className="w-1.5 h-5 rounded-full bg-emerald-500" />
-            <h2 className="text-sm font-semibold text-emerald-900 flex items-center gap-1.5"><Globe className="h-4 w-4" /> Subdomain & Identity</h2>
-          </div>
-          <div className="p-5 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Subdomain <span className="text-red-500">*</span></label>
-              <div className="relative">
-                <input value={tenantSubdomain} onChange={(e) => setTenantSubdomain(e.target.value.replace(/\s/g, ""))}
-                  className={`border rounded-lg px-3 py-2 w-full font-mono text-sm pr-8 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow ${subdomainError ? "border-red-400 bg-red-50/50" : subdomainAvailable === true ? "border-green-400" : "border-gray-300"}`}
-                  placeholder="acme" />
-                {subdomainNormalized && isValidSubdomain(subdomainNormalized) && (
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2">
-                    {checkingSubdomain ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : subdomainAvailable === true ? <Check className="h-4 w-4 text-green-600" /> : subdomainAvailable === false ? <span className="text-red-500 text-xs font-medium">Taken</span> : null}
-                  </span>
-                )}
-              </div>
-              {subdomainError && <p className="mt-1 text-xs text-red-600">{subdomainError}</p>}
-              {subdomainPreview && !subdomainError && (
-                <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-gray-500">
-                  <span>URL: <span className="font-mono text-gray-700">{subdomainPreview}</span></span>
-                  <span>ID: <span className="font-mono text-gray-700">{subdomainNormalized}</span></span>
-                  <span><Database className="h-3 w-3 inline mr-0.5" /><span className="font-mono text-gray-700">{dbNamePreview}</span></span>
-                </div>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Name</label><input value={name} onChange={(e) => setName(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="Acme Ltd" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Company name</label><input value={companyName} onChange={(e) => setCompanyName(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="Acme Ltd" /></div>
-            </div>
+    <form onSubmit={handleSubmit} autoComplete="off" className="max-w-6xl mx-auto">
+      {/* Header: title on the left, actions on the right (sticky so Create is always in reach) */}
+      <div className="sticky -top-6 z-10 -mx-6 -mt-6 mb-4 px-6 py-3 bg-gray-50/95 backdrop-blur border-b border-gray-200 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link href="/platform/tenants" aria-label="Back to Tenants" className="p-1.5 rounded-lg text-gray-500 hover:text-orange-600 hover:bg-white"><ArrowLeft className="h-4 w-4" /></Link>
+          <span className="hidden sm:inline-flex w-8 h-8 items-center justify-center rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-sm"><UserPlus className="h-4 w-4" /></span>
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold text-gray-900 leading-tight">Add Tenant</h1>
+            <p className="hidden md:block text-xs text-gray-500 truncate">The shop goes live at its subdomain as soon as you create it.</p>
           </div>
         </div>
-
-        {/* Contact */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="flex items-center gap-2 px-5 py-3 border-b border-gray-100 bg-gradient-to-r from-sky-50/80 to-white">
-            <div className="w-1.5 h-5 rounded-full bg-sky-500" />
-            <h2 className="text-sm font-semibold text-sky-900 flex items-center gap-1.5"><Building2 className="h-4 w-4" /> Contact</h2>
-          </div>
-          <div className="p-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="billing@acme.com" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Phone</label><input value={phone} onChange={(e) => setPhone(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="+44 ..." /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Billing email</label><input type="email" value={billingEmail} onChange={(e) => setBillingEmail(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="invoices@acme.com" /></div>
-              <div className="sm:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Billing address</label><input value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="Street, city, postcode" /></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Plan & Pricing */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="flex items-center gap-2 px-5 py-3 border-b border-gray-100 bg-gradient-to-r from-orange-50/80 to-white">
-            <div className="w-1.5 h-5 rounded-full bg-orange-500" />
-            <h2 className="text-sm font-semibold text-orange-900 flex items-center gap-1.5"><DollarSign className="h-4 w-4" /> Plan & Pricing</h2>
-          </div>
-          <div className="p-5 space-y-4">
-            <div className="flex gap-4">
-              <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="pricingSource" checked={pricingSource === "catalog"} onChange={() => setPricingSource("catalog")} className="text-orange-600" /><span className="text-sm font-medium text-gray-800">From plan catalog</span></label>
-              <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="pricingSource" checked={pricingSource === "custom"} onChange={() => { setPricingSource("custom"); if (plans.length > 0 && !plans.some((p) => p.planKey === planKey)) setPlanKey(plans[0].planKey); }} className="text-orange-600" /><span className="text-sm font-medium text-gray-800">Custom pricing</span></label>
-            </div>
-            {pricingSource === "catalog" ? (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Plan</label>
-                  <select value={selectedCatalogPlanKey} onChange={(e) => setSelectedCatalogPlanKey(e.target.value)} disabled={plansLoading} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 disabled:bg-gray-50">
-                    {plansLoading ? <option>Loading...</option> : plans.length === 0 ? <option value="">No plans</option> : plans.map((p) => {
-                      const pm = p.priceMetadata && typeof p.priceMetadata === "object" ? (p.priceMetadata as { monthly?: number; yearly?: number; currency?: string }) : null;
-                      const priceStr = pm ? [pm.monthly != null && `${pm.monthly} ${pm.currency ?? ""}/mo`, pm.yearly != null && `${pm.yearly} ${pm.currency ?? ""}/yr`].filter(Boolean).join(" · ") || "—" : "—";
-                      return <option key={p.planKey} value={p.planKey}>{p.name} ({p.planKey}) — {priceStr}</option>;
-                    })}
-                  </select>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Amount</label><div className="relative"><input type="number" min={0} step={0.01} value={billingAmount} onChange={(e) => setBillingAmount(e.target.value)} className="border border-gray-300 rounded-lg pl-8 pr-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500" placeholder="0" /><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{sym}</span></div></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Currency</label><select value={currency} onChange={(e) => setCurrency(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="GBP">GBP ({"\u00A3"})</option><option value="USD">USD ($)</option><option value="EUR">EUR ({"\u20AC"})</option></select></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Billing cycle</label><select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as "monthly" | "yearly")} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Plan (for features & limits)</label><select value={planKey} onChange={(e) => setPlanKey(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500">{plans.map((p) => <option key={p.planKey} value={p.planKey}>{p.name} ({p.planKey})</option>)}{plans.length === 0 && <option value="starter">starter</option>}</select></div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Amount</label><div className="relative"><input type="number" min={0} step={0.01} value={billingAmount} onChange={(e) => setBillingAmount(e.target.value)} className="border border-gray-300 rounded-lg pl-8 pr-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500" placeholder="0" /><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{sym}</span></div></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Currency</label><select value={currency} onChange={(e) => setCurrency(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="GBP">GBP ({"\u00A3"})</option><option value="USD">USD ($)</option><option value="EUR">EUR ({"\u20AC"})</option></select></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Billing cycle</label><select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as "monthly" | "yearly")} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* First Admin */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="flex items-center gap-2 px-5 py-3 border-b border-gray-100 bg-gradient-to-r from-violet-50/80 to-white">
-            <div className="w-1.5 h-5 rounded-full bg-violet-500" />
-            <h2 className="text-sm font-semibold text-violet-900 flex items-center gap-1.5"><ShieldCheck className="h-4 w-4" /> First Admin User</h2>
-          </div>
-          <div className="p-5 space-y-4">
-            <label className="inline-flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" checked={createFirstAdmin} onChange={(e) => setCreateFirstAdmin(e.target.checked)} className="rounded border-gray-300 text-orange-600 focus:ring-orange-500 h-4 w-4" />
-              <div><span className="text-sm font-medium text-gray-800">Create first admin user in tenant DB</span><p className="text-xs text-gray-400">Recommended: this is the login you give the customer. You can add more users later.</p></div>
-            </label>
-            {createFirstAdmin && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Admin email <span className="text-red-500">*</span></label><input type="email" value={firstAdminEmail} onChange={(e) => setFirstAdminEmail(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="admin@tenant.com" /></div>
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Admin name</label><input value={firstAdminName} onChange={(e) => setFirstAdminName(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="Admin" /></div>
-                <div className="sm:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-red-500">*</span> <span className="text-gray-400 font-normal">(min 10 chars, 1 upper, 1 lower, 1 number)</span></label><PasswordField value={firstAdminPassword} onChange={setFirstAdminPassword} /></div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center justify-between pt-2 pb-4">
-          <Link href="/platform/tenants" className="px-4 py-2 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition-colors text-sm font-medium">Cancel</Link>
-          <button type="submit" disabled={saving} className="inline-flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-lg hover:from-orange-600 hover:to-orange-700 disabled:opacity-50 font-medium shadow-sm transition-all text-sm">
+        <div className="flex items-center gap-2 shrink-0">
+          <Link href="/platform/tenants" className="hidden sm:inline-block px-3 py-2 border border-gray-300 rounded-lg text-gray-600 hover:bg-white text-sm font-medium">Cancel</Link>
+          <button type="submit" disabled={saving} className="inline-flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-lg hover:from-orange-600 hover:to-orange-700 disabled:opacity-50 font-medium shadow-sm text-sm">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Create Tenant
           </button>
         </div>
-      </form>
-    </div>
+      </div>
+
+      {error && <div className="mb-3 p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        {/* Left: who the customer is */}
+        <Section icon={<Building2 className="h-3.5 w-3.5" />} title="Business & contact">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={label}>Business name <span className="text-red-500">*</span></label>
+              <input value={name} onChange={(e) => onNameChange(e.target.value)} className={input} placeholder="Acme Phone Repairs" autoFocus />
+            </div>
+            <div>
+              <label className={label}>Legal company name</label>
+              <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} className={input} placeholder={name.trim() || "Same as business name"} />
+            </div>
+          </div>
+          <div>
+            <label className={label}>Shop address (subdomain) <span className="text-red-500">*</span></label>
+            <div className={`flex rounded-lg border bg-gray-50 focus-within:ring-2 focus-within:ring-orange-500 ${subdomainError ? "border-red-400" : subdomainAvailable === true ? "border-green-500" : "border-gray-300"}`}>
+              <span className="pl-3 flex items-center text-sm text-gray-400 select-none">https://</span>
+              <input value={tenantSubdomain} onChange={(e) => { setSubdomainTouched(true); setTenantSubdomain(e.target.value.replace(/\s/g, "").toLowerCase()); }}
+                className="flex-1 min-w-0 !border-0 !shadow-none !bg-transparent px-1 py-1.5 text-sm font-mono focus:ring-0" placeholder="acme" />
+              <span className="pr-2 flex items-center text-sm text-gray-500 font-mono select-none">.{PREVIEW_DOMAIN}</span>
+              <span className="w-12 flex items-center justify-center border-l border-gray-200 text-xs">
+                {subdomainNormalized && isValidSubdomain(subdomainNormalized) && (checkingSubdomain ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : subdomainAvailable === true ? <Check className="h-4 w-4 text-green-600" /> : subdomainAvailable === false ? <span className="text-red-600 font-medium">Taken</span> : null)}
+              </span>
+            </div>
+            {subdomainError ? (
+              <p className="mt-1 text-xs text-red-600">{subdomainError}</p>
+            ) : subdomainPreview ? (
+              <p className="mt-1 text-xs text-gray-500 flex flex-wrap gap-x-4">
+                <span>{subdomainAvailable === true ? <span className="text-green-700">Available:</span> : "Shop URL:"} <span className="font-mono text-gray-700">{subdomainPreview}</span></span>
+                <span><Database className="h-3 w-3 inline mr-0.5 -mt-0.5" /><span className="font-mono text-gray-700">{dbNamePreview}</span></span>
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-gray-400">Filled in from the business name. Edit it if you want a different address.</p>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className={label}>Contact email</label><input type="email" value={email} onChange={(e) => onEmailChange(e.target.value)} className={input} placeholder="owner@acme.com" /></div>
+            <div><label className={label}>Phone</label><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={input} placeholder="+44 7700 900000" /></div>
+            <div><label className={label}>Billing email</label><input type="email" value={billingEmail} onChange={(e) => setBillingEmail(e.target.value)} className={input} placeholder={email.trim() || "Same as contact email"} /></div>
+            <div><label className={label}>Billing address</label><input value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} className={input} placeholder="Street, city, postcode" /></div>
+          </div>
+        </Section>
+
+        {/* Right: what they buy and how they log in */}
+        <div className="space-y-4">
+          <Section icon={<CreditCard className="h-3.5 w-3.5" />} title="Plan & pricing"
+            right={
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
+                <input type="checkbox" checked={customPricing} onChange={(e) => setCustomPricing(e.target.checked)} className="rounded border-gray-300 h-3.5 w-3.5" />
+                <Pencil className="h-3 w-3" /> Custom price
+              </label>
+            }>
+            {plansLoading ? (
+              <div className="text-sm text-gray-400 flex items-center gap-2 py-3"><Loader2 className="h-4 w-4 animate-spin" /> Loading plans...</div>
+            ) : plans.length === 0 ? (
+              <p className="text-sm text-gray-500">No active plans. <Link href="/platform/plan-catalog" className="text-orange-600 hover:underline">Add one in the plan catalog</Link>.</p>
+            ) : (
+              <div role="radiogroup" aria-label="Plan" className="grid grid-cols-3 gap-2">
+                {plans.map((p) => {
+                  const active = p.planKey === planKey;
+                  const ppm = priceMeta(p);
+                  const price = catalogPrice(p, billingCycle);
+                  return (
+                    <button type="button" role="radio" aria-checked={active} key={p.planKey} onClick={() => setPlanKey(p.planKey)}
+                      className={`text-left rounded-lg border px-3 py-2 transition-colors ${active ? "border-orange-500 bg-orange-50 ring-1 ring-orange-500" : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"}`}>
+                      <span className="block text-sm font-semibold text-gray-900 truncate">{p.name}</span>
+                      <span className="block text-xs text-gray-500">{price != null ? `${symbolFor(ppm?.currency ?? "GBP")}${price}/${billingCycle === "monthly" ? "mo" : "yr"}` : "No price set"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className={label}>Amount</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{sym}</span>
+                  <input type="number" min={0} step={0.01} value={billingAmount} onChange={(e) => setBillingAmount(e.target.value)} disabled={!customPricing}
+                    title={customPricing ? undefined : "Set by the plan. Tick Custom price to change it."} className={`${input} pl-7`} placeholder="0" />
+                </div>
+              </div>
+              <div>
+                <label className={label}>Currency</label>
+                <select value={currency} onChange={(e) => setCurrency(e.target.value)} disabled={!customPricing} className={input}>
+                  <option value="GBP">GBP ({"\u00A3"})</option><option value="USD">USD ($)</option><option value="EUR">EUR ({"\u20AC"})</option>
+                </select>
+              </div>
+              <div>
+                <label className={label}>Billing cycle</label>
+                <select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as "monthly" | "yearly")} className={input}>
+                  <option value="monthly">Monthly</option><option value="yearly">Yearly</option>
+                </select>
+              </div>
+            </div>
+            <p className="text-xs text-gray-400 -mt-1">
+              {customPricing
+                ? "Custom price: the plan still sets features and limits."
+                : yearlyIsDerived
+                  ? `Price from the plan: 12 \u00D7 ${sym}${pm?.monthly}. Tick Custom price to offer a discount.`
+                  : "Price comes from the plan. Tick Custom price to change it."}
+            </p>
+          </Section>
+
+          <Section icon={<ShieldCheck className="h-3.5 w-3.5" />} title="Customer login"
+            right={
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
+                <input type="checkbox" checked={createFirstAdmin} onChange={(e) => setCreateFirstAdmin(e.target.checked)} className="rounded border-gray-300 h-3.5 w-3.5" />
+                Create now
+              </label>
+            }>
+            {createFirstAdmin ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={label}>Login email <span className="text-red-500">*</span></label>
+                    <input type="email" name="tenant-admin-email" autoComplete="off" value={firstAdminEmail} onChange={(e) => { setAdminEmailTouched(true); setFirstAdminEmail(e.target.value); }} className={input} placeholder={email.trim() || "admin@acme.com"} />
+                  </div>
+                  <div>
+                    <label className={label}>Name</label>
+                    <input name="tenant-admin-name" autoComplete="off" value={firstAdminName} onChange={(e) => setFirstAdminName(e.target.value)} className={input} placeholder="Shop owner" />
+                  </div>
+                </div>
+                <div>
+                  <label className={label}>Password <span className="text-red-500">*</span> <span className="text-gray-400 font-normal">10+ chars, upper, lower, number</span></label>
+                  <PasswordField compact value={firstAdminPassword} onChange={setFirstAdminPassword} />
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-gray-500">No login will be created. You can add users later from Manage Tenant.</p>
+            )}
+          </Section>
+        </div>
+      </div>
+    </form>
   );
 }
