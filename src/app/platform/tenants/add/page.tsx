@@ -6,10 +6,7 @@ import Link from "next/link";
 import { ArrowLeft, Loader2, Save, UserPlus, Building2, DollarSign, ShieldCheck, Check, Globe, Database } from "lucide-react";
 import { platformApi, type PlanCatalogItem, type CreateTenantResult } from "../../service/platformApi";
 
-const PASSWORD_MIN_LEN = 10;
-function isValidFirstAdminPassword(pwd: string): boolean {
-  return pwd.length >= PASSWORD_MIN_LEN && /[A-Z]/.test(pwd) && /[a-z]/.test(pwd) && /\d/.test(pwd);
-}
+import { PasswordField, LoginDetails, isStrongPassword as isValidFirstAdminPassword } from "@/components/PasswordField";
 const SUBDOMAIN_REGEX = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
 function isValidSubdomain(s: string): boolean {
   const t = s.trim().toLowerCase();
@@ -42,6 +39,8 @@ export default function AddTenantPage() {
   const [createFirstAdmin, setCreateFirstAdmin] = useState(true);
   const [firstAdminEmail, setFirstAdminEmail] = useState("");
   const [firstAdminPassword, setFirstAdminPassword] = useState("");
+  // Kept only in this page's memory so the handover can include it once; never stored.
+  const [createdPassword, setCreatedPassword] = useState("");
   const [firstAdminName, setFirstAdminName] = useState("");
   const [createdResult, setCreatedResult] = useState<CreateTenantResult | null>(null);
 
@@ -121,6 +120,7 @@ export default function AddTenantPage() {
         body.firstAdmin = { email: firstAdminEmail.trim().toLowerCase(), password: firstAdminPassword, name: firstAdminName.trim() || undefined };
       }
       const result = await platformApi.createTenant(body);
+      setCreatedPassword(createFirstAdmin ? firstAdminPassword : "");
       setCreatedResult(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create tenant");
@@ -134,12 +134,6 @@ export default function AddTenantPage() {
   if (createdResult) {
     // Nothing to configure: the shop is live at its subdomain as soon as it is created.
     const loginUrl = createdResult.loginUrl || createdResult.tenantUrl;
-    const handover = [
-      `Your Inflix POS is ready.`,
-      `Open: ${loginUrl}`,
-      createdResult.firstAdminEmail ? `Login: ${createdResult.firstAdminEmail}` : "",
-      createdResult.firstAdminEmail ? `Password: the one we set up with you (please change it after first login).` : "",
-    ].filter(Boolean).join("\n");
     return (
       <div className="max-w-2xl mx-auto">
         <div className="bg-white rounded-xl border border-green-200 shadow-sm overflow-hidden">
@@ -158,14 +152,12 @@ export default function AddTenantPage() {
               <div><p className="text-xs font-medium text-gray-500">Plan</p><p className="text-sm font-medium text-gray-900 capitalize">{createdResult.planKey}</p></div>
             </div>
             {createdResult.createdFirstAdmin && <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg p-3">First admin user created in tenant DB.</p>}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-medium text-gray-500">Send this to the customer</p>
-                <button type="button" onClick={() => navigator.clipboard?.writeText(handover)} className="text-xs font-medium text-orange-600 hover:text-orange-700">Copy</button>
-              </div>
-              <pre className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono text-gray-800 whitespace-pre-wrap">{handover}</pre>
-              <p className="text-xs text-gray-400 mt-1">No DNS, Coolify or env changes needed. The shop is live now.</p>
-            </div>
+            {createdResult.firstAdminEmail ? (
+              <LoginDetails url={loginUrl} email={createdResult.firstAdminEmail} password={createdPassword} />
+            ) : (
+              <p className="text-sm text-gray-600">Shop URL: <span className="font-mono">{loginUrl}</span>. Create an admin account from Manage Tenant to give the customer a login.</p>
+            )}
+            <p className="text-xs text-gray-400">No DNS, Coolify or env changes needed. The shop is live now.</p>
             <div className="flex items-center gap-3 pt-2">
               <Link href={`/platform/tenants/${encodeURIComponent(createdResult.tenantId)}`} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-lg hover:from-orange-600 hover:to-orange-700 font-medium shadow-sm text-sm">
                 Manage Tenant
@@ -308,7 +300,7 @@ export default function AddTenantPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">Admin email <span className="text-red-500">*</span></label><input type="email" value={firstAdminEmail} onChange={(e) => setFirstAdminEmail(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="admin@tenant.com" /></div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">Admin name</label><input value={firstAdminName} onChange={(e) => setFirstAdminName(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="Admin" /></div>
-                <div className="sm:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-red-500">*</span> <span className="text-gray-400 font-normal">(min 10 chars, 1 upper, 1 lower, 1 number)</span></label><input type="password" value={firstAdminPassword} onChange={(e) => setFirstAdminPassword(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow" placeholder="••••••••••" /></div>
+                <div className="sm:col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-red-500">*</span> <span className="text-gray-400 font-normal">(min 10 chars, 1 upper, 1 lower, 1 number)</span></label><PasswordField value={firstAdminPassword} onChange={setFirstAdminPassword} /></div>
               </div>
             )}
           </div>
