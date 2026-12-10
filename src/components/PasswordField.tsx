@@ -45,14 +45,18 @@ export function PasswordField({
   value,
   onChange,
   placeholder = "••••••••••",
+  compact = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** Smaller text and padding, for dense forms. */
+  compact?: boolean;
 }) {
+  const pad = compact ? "py-1.5 text-sm" : "py-2";
   const [show, setShow] = useState(false);
   const [copied, copy] = useCopied();
-  const btn = "inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 whitespace-nowrap";
+  const btn = `inline-flex items-center gap-1.5 px-3 ${compact ? "py-1.5" : "py-2"} border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 whitespace-nowrap`;
   return (
     <div>
       <div className="flex gap-2">
@@ -62,18 +66,18 @@ export function PasswordField({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             autoComplete="new-password"
-            className="border border-gray-300 rounded-lg px-3 py-2 pr-10 w-full font-mono focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow"
+            className={`border border-gray-300 rounded-lg px-3 ${pad} pr-10 w-full font-mono focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow`}
             placeholder={placeholder}
           />
           <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600">
             {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
-        <button type="button" onClick={() => { onChange(generatePassword()); setShow(true); }} className={btn}>
-          <RefreshCw className="h-4 w-4" /> Generate
+        <button type="button" onClick={() => { onChange(generatePassword()); setShow(true); }} className={btn} aria-label="Generate password">
+          <RefreshCw className="h-4 w-4" /> <span className={compact ? "hidden sm:inline" : ""}>Generate</span>
         </button>
-        <button type="button" disabled={!value} onClick={() => copy(value)} className={btn}>
-          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}
+        <button type="button" disabled={!value} onClick={() => copy(value)} className={btn} aria-label="Copy password">
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} <span className={compact ? "hidden sm:inline" : ""}>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
       {value && !isStrongPassword(value) && (
