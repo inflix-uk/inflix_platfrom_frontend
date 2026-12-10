@@ -16,7 +16,6 @@ function isValidSubdomain(s: string): boolean {
   return t.length >= 3 && t.length <= 30 && SUBDOMAIN_REGEX.test(t);
 }
 const PREVIEW_DOMAIN = process.env.NEXT_PUBLIC_TENANT_PREVIEW_DOMAIN || "inflix.uk";
-const PLATFORM_BASE_URL = typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001") : "http://localhost:5001";
 
 export default function AddTenantPage() {
   const router = useRouter();
@@ -39,7 +38,8 @@ export default function AddTenantPage() {
   const [error, setError] = useState("");
   const [subdomainAvailable, setSubdomainAvailable] = useState<boolean | null>(null);
   const [checkingSubdomain, setCheckingSubdomain] = useState(false);
-  const [createFirstAdmin, setCreateFirstAdmin] = useState(false);
+  // On by default: the customer needs a login on day one.
+  const [createFirstAdmin, setCreateFirstAdmin] = useState(true);
   const [firstAdminEmail, setFirstAdminEmail] = useState("");
   const [firstAdminPassword, setFirstAdminPassword] = useState("");
   const [firstAdminName, setFirstAdminName] = useState("");
@@ -132,11 +132,14 @@ export default function AddTenantPage() {
   const sym = currency === "EUR" ? "\u20AC" : currency === "USD" ? "$" : "\u00A3";
 
   if (createdResult) {
-    const snippet = [
-      `PLATFORM_BASE_URL=${PLATFORM_BASE_URL}`,
-      `TENANT_ID=${createdResult.tenantId}`,
-      `TENANT_DB_NAME=${createdResult.tenantDbName}`,
-    ].join("\n");
+    // Nothing to configure: the shop is live at its subdomain as soon as it is created.
+    const loginUrl = createdResult.loginUrl || createdResult.tenantUrl;
+    const handover = [
+      `Your Inflix POS is ready.`,
+      `Open: ${loginUrl}`,
+      createdResult.firstAdminEmail ? `Login: ${createdResult.firstAdminEmail}` : "",
+      createdResult.firstAdminEmail ? `Password: the one we set up with you (please change it after first login).` : "",
+    ].filter(Boolean).join("\n");
     return (
       <div className="max-w-2xl mx-auto">
         <div className="bg-white rounded-xl border border-green-200 shadow-sm overflow-hidden">
@@ -156,8 +159,12 @@ export default function AddTenantPage() {
             </div>
             {createdResult.createdFirstAdmin && <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg p-3">First admin user created in tenant DB.</p>}
             <div>
-              <p className="text-xs font-medium text-gray-500 mb-1">Environment snippet</p>
-              <pre className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono text-gray-800 overflow-x-auto">{snippet}</pre>
+              <div className="flex items-center justify-between mb-1">
+                <p className="text-xs font-medium text-gray-500">Send this to the customer</p>
+                <button type="button" onClick={() => navigator.clipboard?.writeText(handover)} className="text-xs font-medium text-orange-600 hover:text-orange-700">Copy</button>
+              </div>
+              <pre className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono text-gray-800 whitespace-pre-wrap">{handover}</pre>
+              <p className="text-xs text-gray-400 mt-1">No DNS, Coolify or env changes needed. The shop is live now.</p>
             </div>
             <div className="flex items-center gap-3 pt-2">
               <Link href={`/platform/tenants/${encodeURIComponent(createdResult.tenantId)}`} className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-lg hover:from-orange-600 hover:to-orange-700 font-medium shadow-sm text-sm">
@@ -295,7 +302,7 @@ export default function AddTenantPage() {
           <div className="p-5 space-y-4">
             <label className="inline-flex items-center gap-3 cursor-pointer">
               <input type="checkbox" checked={createFirstAdmin} onChange={(e) => setCreateFirstAdmin(e.target.checked)} className="rounded border-gray-300 text-orange-600 focus:ring-orange-500 h-4 w-4" />
-              <div><span className="text-sm font-medium text-gray-800">Create first admin user in tenant DB</span><p className="text-xs text-gray-400">Optional. You can create users later from the tenant management page.</p></div>
+              <div><span className="text-sm font-medium text-gray-800">Create first admin user in tenant DB</span><p className="text-xs text-gray-400">Recommended: this is the login you give the customer. You can add more users later.</p></div>
             </label>
             {createFirstAdmin && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
