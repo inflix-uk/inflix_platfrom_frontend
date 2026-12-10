@@ -69,6 +69,8 @@ export interface CreateTenantResult {
   status: string;
   planKey: string;
   createdFirstAdmin: boolean;
+  firstAdminEmail?: string | null;
+  loginUrl?: string;
 }
 
 export interface TenantDetail {
