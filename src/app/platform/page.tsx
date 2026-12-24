@@ -2,14 +2,19 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Layers, Package, Users, Shield, ArrowRight, LayoutDashboard, UserPlus, PackagePlus, Loader2 } from "lucide-react";
+import { Layers, Package, Users, Shield, ArrowRight, LayoutDashboard, UserPlus, PackagePlus, Loader2, Inbox } from "lucide-react";
 import { platformApi } from "./service/platformApi";
+import { salesApi } from "./service/salesApi";
 import { usePlatformAuth } from "@/contexts/PlatformAuthContext";
 
 export default function PlatformPage() {
   const { platformUser } = usePlatformAuth();
   const [stats, setStats] = useState<{ tenants: number; plans: number; features: number; admins: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [newRequests, setNewRequests] = useState<number | null>(null);
+
+  // Separate from the stats, so the dashboard still loads if the sales API is down.
+  useEffect(() => { salesApi.leads("new", 1).then((r) => setNewRequests(r.total)).catch(() => {}); }, []);
 
   useEffect(() => {
     Promise.all([
@@ -36,6 +41,14 @@ export default function PlatformPage() {
           </p>
         </div>
       </div>
+
+      {!!newRequests && (
+        <Link href="/platform/demo-requests" className="group flex items-center gap-3 mb-6 p-4 bg-orange-50 border border-orange-200 rounded-xl hover:border-orange-400 transition-colors">
+          <Inbox className="h-5 w-5 text-orange-600" />
+          <span className="flex-1 text-sm font-semibold text-gray-900">{newRequests === 1 ? "1 new demo request" : `${newRequests} new demo requests`}</span>
+          <ArrowRight className="h-4 w-4 text-orange-600 group-hover:translate-x-0.5 transition-transform" />
+        </Link>
+      )}
 
       {/* Stats row */}
       {loading ? (
