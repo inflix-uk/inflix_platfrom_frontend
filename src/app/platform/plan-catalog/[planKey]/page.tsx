@@ -30,7 +30,7 @@ export default function EditPlanPage() {
   const [yearly, setYearly] = useState<number | "">("");
   const [currency, setCurrency] = useState("GBP");
   const [features, setFeatures] = useState<Record<string, boolean>>({});
-  const [limits, setLimits] = useState<Record<string, number | null>>({});
+  const [limits, setLimits] = useState<PlanCatalogItem["limits"]>({});
   const [isActive, setIsActive] = useState(true);
 
   const loadData = useCallback(() => {
@@ -69,7 +69,7 @@ export default function EditPlanPage() {
   const setFeature = (key: string, value: boolean) => {
     setFeatures((prev) => ({ ...prev, [key]: value }));
   };
-  const setLimit = (key: string, value: number | null) => {
+  const setLimit = (key: string, value: number | "unlimited") => {
     setLimits((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -84,6 +84,7 @@ export default function EditPlanPage() {
       const priceMetadata =
         monthly !== "" || yearly !== ""
           ? {
+              ...(plan?.priceMetadata?.perLocation ? { perLocation: true } : {}),
               ...(monthly !== "" ? { monthly: Number(monthly) } : {}),
               ...(yearly !== "" ? { yearly: Number(yearly) } : {}),
               currency: currency || "GBP",
@@ -208,7 +209,7 @@ export default function EditPlanPage() {
                   <input
                     type="number"
                     min={0}
-                    step={1}
+                    step={0.01}
                     value={monthly}
                     onChange={(e) => setMonthly(e.target.value === "" ? "" : Number(e.target.value))}
                     className="border border-gray-300 rounded-lg pl-8 pr-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow"
@@ -223,7 +224,7 @@ export default function EditPlanPage() {
                   <input
                     type="number"
                     min={0}
-                    step={1}
+                    step={0.01}
                     value={yearly}
                     onChange={(e) => setYearly(e.target.value === "" ? "" : Number(e.target.value))}
                     className="border border-gray-300 rounded-lg pl-8 pr-3 py-2 w-full focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow"
@@ -324,8 +325,8 @@ export default function EditPlanPage() {
                       <input
                         type="number"
                         min={0}
-                        value={limits[l.key] ?? ""}
-                        onChange={(e) => setLimit(l.key, e.target.value === "" ? null : parseInt(e.target.value, 10))}
+                        value={limits[l.key] === "unlimited" ? "" : limits[l.key] ?? ""}
+                        onChange={(e) => setLimit(l.key, e.target.value === "" ? "unlimited" : parseInt(e.target.value, 10))}
                         className="border border-gray-300 rounded-lg px-3 py-2 w-full text-sm focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-shadow"
                         placeholder="Unlimited"
                       />
