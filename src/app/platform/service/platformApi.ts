@@ -35,9 +35,10 @@ export interface PlanCatalogItem {
   planKey: string;
   name: string;
   description?: string;
-  priceMetadata?: { monthly?: number; yearly?: number; currency?: string } | null;
+  priceMetadata?: { monthly?: number; yearly?: number; currency?: string; perLocation?: boolean } | null;
   features: Record<string, boolean>;
-  limits: Record<string, number | null>;
+  /** "unlimited" is no limit. null falls back to the limit catalog's default. */
+  limits: Record<string, number | "unlimited" | null>;
   isActive: boolean;
 }
 
@@ -169,7 +170,7 @@ export const platformApi = {
   },
 
   async getPlanCatalog(activeOnly = true): Promise<PlanCatalogItem[]> {
-    const q = activeOnly ? "?active=true" : "";
+    const q = activeOnly ? "?active=true" : "?active=false";
     const res = await fetch(`${API_BASE}/platform/plan-catalog${q}`, { headers: getPlatformAuthHeaders() });
     if (!res.ok) throw new Error(await res.json().then((j) => j.message).catch(() => "Failed"));
     const json = await res.json();
@@ -236,6 +237,7 @@ export const platformApi = {
     billingCycle?: "monthly" | "yearly";
     currency?: string;
     planKey?: string;
+    locations?: number;
     createFirstAdmin?: boolean;
     firstAdmin?: { name?: string; email: string; password: string };
   }): Promise<CreateTenantResult> {

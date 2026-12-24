@@ -19,7 +19,7 @@ function slugify(s: string): string {
 // NEXT_PUBLIC_TENANT_PREVIEW_DOMAIN is ignored on purpose: deployments copied "inflixpos.co.uk" into it.
 const PREVIEW_DOMAIN = (process.env.NEXT_PUBLIC_TENANT_DOMAIN || "inflix.uk").trim().toLowerCase();
 
-type PriceMeta = { monthly?: number; yearly?: number; currency?: string };
+type PriceMeta = { monthly?: number; yearly?: number; currency?: string; perLocation?: boolean };
 function priceMeta(p?: PlanCatalogItem): PriceMeta | null {
   return p && p.priceMetadata && typeof p.priceMetadata === "object" ? (p.priceMetadata as PriceMeta) : null;
 }
@@ -62,6 +62,7 @@ export default function AddTenantPage() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [currency, setCurrency] = useState("GBP");
   const [planKey, setPlanKey] = useState("");
+  const [locations, setLocations] = useState("1");
   const [customPricing, setCustomPricing] = useState(false);
   const [plans, setPlans] = useState<PlanCatalogItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
@@ -107,13 +108,18 @@ export default function AddTenantPage() {
 
   const selectedPlan = plans.find((p) => p.planKey === planKey);
 
+  const perLocation = !!priceMeta(selectedPlan)?.perLocation;
+  const locationCount = Number(locations);
+  const locationsValid = Number.isInteger(locationCount) && locationCount >= 1 && locationCount <= 500;
+
   // Catalog pricing: amount and currency always follow the selected plan and cycle (locked).
   useEffect(() => {
     if (customPricing || !selectedPlan) return;
     const price = catalogPrice(selectedPlan, billingCycle);
-    setBillingAmount(price != null ? String(price) : "");
+    const count = perLocation ? (locationsValid ? locationCount : 1) : 1;
+    setBillingAmount(price != null ? String(Math.round(price * count * 100) / 100) : "");
     setCurrency(priceMeta(selectedPlan)?.currency ?? "GBP");
-  }, [customPricing, selectedPlan, billingCycle]);
+  }, [customPricing, selectedPlan, billingCycle, perLocation, locationCount, locationsValid]);
 
   function onNameChange(v: string) {
     setName(v);
@@ -141,6 +147,8 @@ export default function AddTenantPage() {
     if (!sub) { setError("Subdomain is required."); return; }
     if (!isValidSubdomain(sub)) { setError("Invalid subdomain format."); return; }
     if (subdomainAvailable === false) { setError("Subdomain is already taken."); return; }
+    if (!selectedPlan) { setError("Choose a plan."); return; }
+    if (perLocation && !locationsValid) { setError("Locations must be a whole number from 1 to 500."); return; }
     if (createFirstAdmin) {
       if (!firstAdminEmail.trim()) { setError("Admin login email is required."); return; }
       if (!isValidFirstAdminPassword(firstAdminPassword)) { setError("Password: min 10 chars, 1 upper, 1 lower, 1 number."); return; }
@@ -159,7 +167,8 @@ export default function AddTenantPage() {
         billingAmount: billingAmount === "" ? undefined : Number(billingAmount),
         billingCycle,
         currency: currency.trim() || "GBP",
-        planKey: planKey.trim() || "starter",
+        planKey: selectedPlan.planKey,
+        locations: perLocation ? locationCount : undefined,
       };
       if (createFirstAdmin) {
         body.createFirstAdmin = true;
@@ -307,10 +316,17 @@ export default function AddTenantPage() {
                     <button type="button" role="radio" aria-checked={active} key={p.planKey} onClick={() => setPlanKey(p.planKey)}
                       className={`text-left rounded-lg border px-3 py-2 transition-colors ${active ? "border-orange-500 bg-orange-50 ring-1 ring-orange-500" : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"}`}>
                       <span className="block text-sm font-semibold text-gray-900 truncate">{p.name}</span>
-                      <span className="block text-xs text-gray-500">{price != null ? `${symbolFor(ppm?.currency ?? "GBP")}${price}/${billingCycle === "monthly" ? "mo" : "yr"}` : "No price set"}</span>
+                      <span className="block text-xs text-gray-500">{price != null ? `${symbolFor(ppm?.currency ?? "GBP")}${price}/${billingCycle === "monthly" ? "mo" : "yr"}${ppm?.perLocation ? " per location" : ""}` : "No price set"}</span>
                     </button>
                   );
                 })}
+              </div>
+            )}
+            {perLocation && (
+              <div>
+                <label htmlFor="locations" className={label}>Locations</label>
+                <input id="locations" type="number" min={1} max={500} step={1} value={locations} onChange={(e) => setLocations(e.target.value)} className={input} />
+                <p className="text-xs text-gray-400 mt-1">The shop can open this many. To allow more later, change Max Locations and the billing amount on the tenant page.</p>
               </div>
             )}
             <div className="grid grid-cols-3 gap-3">
@@ -340,7 +356,9 @@ export default function AddTenantPage() {
                 ? "Custom price: the plan still sets features and limits."
                 : yearlyIsDerived
                   ? `Price from the plan: 12 \u00D7 ${sym}${pm?.monthly}. Tick Custom price to offer a discount.`
-                  : "Price comes from the plan. Tick Custom price to change it."}
+                  : perLocation
+                    ? "Price from the plan for each location. Tick Custom price to change it."
+                    : "Price comes from the plan. Tick Custom price to change it."}
             </p>
           </Section>
 

@@ -66,7 +66,7 @@ export default function TenantDetailPage() {
       platformApi.getFeatureCatalog(false),
       platformApi.getLimitCatalog(false),
       platformApi.listTenantUsers(tenantId).catch(() => []),
-      platformApi.getPlanCatalog(true).catch(() => []),
+      platformApi.getPlanCatalog(false).catch(() => []),
     ]).then(([t, sub, feats, lims, userList, planList]) => {
       if (t) { setTenant(t); setName(t.name || ""); setCompanyName(t.companyName || ""); setEmail(t.email || ""); setPhone(t.phone || ""); setBillingAddress(t.billingAddress || ""); setBillingEmail(t.billingEmail || ""); setBillingAmount(t.billingAmount != null ? String(t.billingAmount) : ""); setBillingCycle(t.billingCycle || "monthly"); setCurrency(t.currency || "GBP"); setStatus(t.status || "active"); }
       setDetail(sub); setFeatures(feats); setLimits(lims); setUsers(Array.isArray(userList) ? userList : []); setPlans(Array.isArray(planList) ? planList : []);
@@ -198,7 +198,7 @@ export default function TenantDetailPage() {
             </div>
             {subscriptionMode === "plan" ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Plan</label><select value={planKey} onChange={(e) => setPlanKey(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="">Select a plan</option>{plans.map((p) => <option key={p.planKey} value={p.planKey}>{p.name}</option>)}</select></div>
+                <div><label className="block text-sm font-medium text-gray-700 mb-1">Plan</label><select value={planKey} onChange={(e) => setPlanKey(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500"><option value="">Select a plan</option>{plans.filter((p) => p.isActive || p.planKey === planKey || p.planKey === detail?.planKey).map((p) => <option key={p.planKey} value={p.planKey}>{p.name}{p.isActive ? "" : " (old plan)"}</option>)}</select></div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">Start date</label><input type="date" value={subscriptionStartDate} onChange={(e) => setSubscriptionStartDate(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" /></div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">Expire date</label><input type="date" value={subscriptionExpireDate} onChange={(e) => setSubscriptionExpireDate(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-orange-500 focus:border-orange-500" /></div>
               </div>

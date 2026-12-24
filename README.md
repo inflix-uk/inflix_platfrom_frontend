@@ -1,6 +1,6 @@
 # Inflix Platform Frontend
 
-Next.js (App Router + TypeScript + Tailwind) for the Platform Owner Console. Talks to **pos-platform-backend** only.
+Next.js (App Router + TypeScript + Tailwind) for the Platform Owner Console. Talks to **pos-platform-backend**, and to the EposPilot sales API (`pos_backend_shop`) for demo requests and email settings. Production uses `https://api.epospilot.co.uk` unless `NEXT_PUBLIC_SALES_API_URL` is set.
 
 ## Setup
 
@@ -11,6 +11,8 @@ Next.js (App Router + TypeScript + Tailwind) for the Platform Owner Console. Tal
 
 - `/login` – Platform admin sign-in (separate from tenant users).
 - `/platform` – Hub (Admin Accounts, Feature Catalog, Plan Catalog, Tenants).
+- `/platform/demo-requests` – Demo requests from epospilot.co.uk: status, notes, create the shop.
+- `/platform/settings` – Email alerts for demo requests.
 - `/platform/admin-accounts` – CRUD platform admins.
 - `/platform/feature-catalog` – Feature registry.
 - `/platform/plan-catalog` – Plans (starter, pro, enterprise).

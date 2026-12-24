@@ -20,6 +20,7 @@ import {
   Menu,
   ExternalLink,
   Activity,
+  Inbox,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -42,6 +43,7 @@ const NAV_CONFIG: NavSection[] = [
     label: "Main",
     items: [
       { title: "Dashboard", path: "/platform", icon: LayoutDashboard },
+      { title: "Demo Requests", path: "/platform/demo-requests", icon: Inbox },
     ],
   },
   {
