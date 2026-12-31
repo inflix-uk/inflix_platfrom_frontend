@@ -12,6 +12,7 @@ Next.js (App Router + TypeScript + Tailwind) for the Platform Owner Console. Tal
 - `/login` – Platform admin sign-in (separate from tenant users).
 - `/platform` – Hub (Admin Accounts, Feature Catalog, Plan Catalog, Tenants).
 - `/platform/demo-requests` – Demo requests from epospilot.co.uk: status, notes, create the shop.
+- `/platform/visitors` – Visits, form starts and bookings on epospilot.co.uk, by day, page and source.
 - `/platform/settings` – Email alerts for demo requests.
 - `/platform/admin-accounts` – CRUD platform admins.
 - `/platform/feature-catalog` – Feature registry.

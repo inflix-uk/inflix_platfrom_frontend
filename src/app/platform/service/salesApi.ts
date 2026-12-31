@@ -39,6 +39,26 @@ export interface EmailSettings {
   canSave: boolean;
 }
 
+/** Daily totals from the website. bookings are demo requests that were saved. */
+export interface VisitorCounts {
+  visit: number;
+  view: number;
+  form_start: number;
+  booking: number;
+  whatsapp: number;
+  call: number;
+}
+
+export interface VisitorReport {
+  total: VisitorCounts;
+  /** The same number of days just before */
+  previous: VisitorCounts;
+  days: (VisitorCounts & { day: string })[];
+  pages: (VisitorCounts & { name: string })[];
+  sources: (VisitorCounts & { name: string })[];
+  devices: (VisitorCounts & { name: string })[];
+}
+
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -63,6 +83,7 @@ export const salesApi = {
   deleteLead: (id: string) => call(`/leads/${id}`, "DELETE"),
   createShop: (id: string, body: { subdomain: string; planKey: string; locations: number; billingCycle: string; adminEmail: string; adminPassword: string }) =>
     call<{ data: Lead }>(`/leads/${id}/create-shop`, "POST", body).then((r) => r.data),
+  visitors: (days: number) => call<{ data: VisitorReport }>(`/visitors?days=${days}`).then((r) => r.data),
   emailSettings: () => call<{ data: EmailSettings }>("/email-settings").then((r) => r.data),
   saveEmailSettings: (body: { enabled: boolean; host: string; port: number; user: string; password: string; from: string; to: string }) =>
     call<{ data: EmailSettings }>("/email-settings", "PUT", body).then((r) => r.data),
