@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Activity,
   Inbox,
+  ChartColumn,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -44,6 +45,7 @@ const NAV_CONFIG: NavSection[] = [
     items: [
       { title: "Dashboard", path: "/platform", icon: LayoutDashboard },
       { title: "Demo Requests", path: "/platform/demo-requests", icon: Inbox },
+      { title: "Visitors", path: "/platform/visitors", icon: ChartColumn },
     ],
   },
   {
