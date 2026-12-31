@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { DropdownMenu } from "@/components/DropdownMenu";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Save, Plus, MoreHorizontal, Pencil, Trash2, Key, Globe, Building2, DollarSign, Users, Sparkles, Gauge, AlertTriangle, ExternalLink } from "lucide-react";
+import { ArrowLeft, Loader2, Save, Plus, MoreHorizontal, Pencil, Trash2, Key, Globe, Building2, DollarSign, Users, Sparkles, Gauge, AlertTriangle, ExternalLink, Copy, Check } from "lucide-react";
 import {
   platformApi,
   type TenantSubscriptionDetail,
@@ -43,6 +43,7 @@ export default function TenantDetailPage() {
   const [deleteUserConfirm, setDeleteUserConfirm] = useState<TenantUser | null>(null);
   const [deleteTenantConfirm, setDeleteTenantConfirm] = useState(false);
   const [openingTenant, setOpeningTenant] = useState(false);
+  const [copiedTenantId, setCopiedTenantId] = useState(false);
   const rowMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [name, setName] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -159,6 +160,13 @@ export default function TenantDetailPage() {
               {tenant?.tenantSubdomain && <div><p className="text-xs text-gray-400">Subdomain</p><p className="font-mono text-gray-800">{tenant.tenantSubdomain}</p></div>}
               {tenant?.tenantUrl && <div><p className="text-xs text-gray-400">URL</p><a href={tenant.tenantUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-orange-600 hover:underline inline-flex items-center gap-1"><ExternalLink className="h-3 w-3" />{tenant.tenantUrl}</a></div>}
               <div><p className="text-xs text-gray-400">Database</p><p className="font-mono text-gray-600">tenant_{tenantId}</p></div>
+              <div title={`Use this as TENANT_ID when running POS backend scripts, e.g. TENANT_ID=${tenantId} npm run <script>`}>
+                <p className="text-xs text-gray-400">TENANT_ID</p>
+                <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(tenantId); setCopiedTenantId(true); setTimeout(() => setCopiedTenantId(false), 1500); } catch { setToast({ message: "Could not copy", error: true }); } }} className="font-mono text-gray-800 inline-flex items-center gap-1.5 hover:text-orange-600" aria-label="Copy TENANT_ID">
+                  {tenantId}
+                  {copiedTenantId ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5 text-gray-400" />}
+                </button>
+              </div>
             </div>
             <div className="mt-3">
               <button type="button" onClick={async () => { if (!tenant?.tenantUrl || !tenantId) return; const firstUser = users.find((u) => u.email); if (!firstUser?.email) { setToast({ message: "Create an admin account first.", error: true }); return; } setOpeningTenant(true); try { const { token } = await platformApi.createTenantLoginToken(tenantId, firstUser.email); const base = tenant.tenantUrl.replace(/\/$/, ""); window.open(`${base}/auth/platform-callback?token=${encodeURIComponent(token)}`, "_blank", "noopener,noreferrer"); setToast({ message: "Opening tenant app..." }); } catch (e) { setToast({ message: e instanceof Error ? e.message : "Failed to open tenant", error: true }); } finally { setOpeningTenant(false); } }} disabled={openingTenant || !tenant?.tenantUrl || users.length === 0} className="inline-flex items-center gap-2 px-3 py-1.5 text-sm bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50 disabled:pointer-events-none">
